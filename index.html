@@ -503,8 +503,8 @@ footer .walker{animation-duration:42s;animation-delay:-20s}
         <div>
           <span class="eyebrow" style="color:#ffe3ad">Budget del regalo</span>
           <div class="budget-num" id="budgetNum">€25<small>a testa</small></div>
-          <input class="range" id="budgetRange" type="range" min="10" max="50" step="5" value="25" aria-label="Budget del regalo in euro">
-          <div class="ticks"><span>€10</span><span>€20</span><span>€30</span><span>€40</span><span>€50</span></div>
+          <input class="range" id="budgetRange" type="range" min="20" max="50" step="5" value="25" aria-label="Budget del regalo in euro">
+          <div class="ticks"><span>€20</span><span>€30</span><span>€40</span><span>€50</span></div>
         </div>
         <div class="budget-side">
           <h2 style="font-size:clamp(1.6rem,3.4vw,2.2rem)">Una cifra uguale <em>per tutti</em></h2>
@@ -820,15 +820,15 @@ async function removeParticipant(n) {
 
 let budgetDrag = false;
 function renderBudget() {
-  const b = cfg().budget || 25;
+  const b = Math.min(50, Math.max(20, cfg().budget || 25));
   if (!budgetDrag) { $("#budgetRange").value = b; paintBudget(b); }
   const chips = $("#budgetChips"); chips.replaceChildren();
-  for (const v of [10, 15, 20, 25, 30, 40, 50]) chips.append(h("button", { type: "button", class: "chip", "aria-pressed": String(v === b), onclick: () => saveConfig({ budget: v }) }, "€" + v));
+  for (const v of [20, 25, 30, 35, 40, 45, 50]) chips.append(h("button", { type: "button", class: "chip", "aria-pressed": String(v === b), onclick: () => saveConfig({ budget: v }) }, "€" + v));
   const ex = $("#exDate"); if (document.activeElement !== ex) ex.value = cfg().exchangeDate || "";
 }
 function paintBudget(v) {
   $("#budgetNum").replaceChildren("€" + v, h("small", { text: "a testa" }));
-  $("#budgetRange").style.setProperty("--p", ((v - 10) / 40 * 100) + "%");
+  $("#budgetRange").style.setProperty("--p", ((v - 20) / 30 * 100) + "%");
 }
 
 function renderDraw() {
