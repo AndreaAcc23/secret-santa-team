@@ -891,8 +891,9 @@ async function doDraw(force) {
     const n = order.length, to = {};
     for (let i = 0; i < n; i++) to[order[i]] = order[(i + 1) % n];
     for (const g of order) if (to[g] === g || to[to[g]] === g) throw new Error("bad-draw");
+    // stored in alphabetical order, so the saved data says nothing about the shuffled loop
     const enc = {};
-    for (let i = 0; i < order.length; i++) enc[slug(order[i])] = await sealFor(S.players[slug(order[i])], order[(i + 1) % order.length]);
+    for (const g of [...order].sort((a, b) => slug(a).localeCompare(slug(b)))) enc[slug(g)] = await sealFor(S.players[slug(g)], to[g]);
     await Store.set("santa/draw", { drawnAt: Date.now(), participants: list.map(slug), enc });
     S.revealed = null;
     toast("Nomi estratti! Ognuno può scoprire il suo abbinamento.");
