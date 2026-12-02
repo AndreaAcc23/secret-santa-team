@@ -235,6 +235,7 @@ select.field option{background:var(--night-2)}
 .drop .de b{color:var(--snow);font-size:1.05rem}
 .drop-actions{display:flex;gap:14px}
 .two{display:grid;grid-template-columns:1fr 1.4fr;gap:12px}
+.admin-note{margin:10px 0 0;padding:10px 14px;border-radius:12px;background:rgba(239,195,110,.1);border:1px solid rgba(239,195,110,.35);color:var(--snow);font-size:.95rem}
 .hint{font-weight:400;opacity:.65;font-size:.85em;margin-left:4px}
 .link-in{position:relative;display:block}.link-in>span{position:absolute;left:12px;top:50%;transform:translateY(-50%);pointer-events:none;font-size:15px}.link-in .field{padding-left:38px}
 .link-ok{display:block;margin-top:6px;font-size:13px;color:#9fd8a8;font-weight:600}
@@ -664,6 +665,7 @@ const SUPA_URL = "https://wamaegniyzhnfykbhkat.supabase.co";
 const SUPA_KEY = "sb_publishable_1UxhVelovnN3OlIblcHlUQ_mt_qkWAI";
 const PHOTO_BUCKET = "wish-photos";
 const LOCAL_KEY = "secret-santa-preview-v1";
+const ADMIN = "rebecca"; // the only person who can draw (checked again by the database)
 const Store = {
   sb: null, local: false, ready: false, watchers: [], cache: {},
   async init() {
@@ -708,6 +710,17 @@ const Store = {
     const c = { ...this.cache }; delete c[path]; this.cache = c; this.emit();
   },
   get photos() { return !!this.sb; },
+  async claimAdmin(secret) {
+    if (this.local) return true;
+    const { data, error } = await this.sb.rpc("santa_claim_admin", { p_secret: secret });
+    if (error) throw error; return data === true;
+  },
+  async setDraw(secret, data) {
+    if (this.local) return this.set("santa/draw", data);
+    const { error } = await this.sb.rpc("santa_set_draw", { p_secret: secret, p_data: JSON.parse(JSON.stringify(data)) });
+    if (error) throw error;
+    await this.refresh();
+  },
   async uploadPhoto(blob) {
     const name = Date.now().toString(36) + "-" + rnd(1e9).toString(36) + ".jpg";
     const { error } = await this.sb.storage.from(PHOTO_BUCKET).upload(name, blob, { contentType: "image/jpeg", upsert: false });
@@ -840,9 +853,13 @@ function renderDraw() {
     m.append(h("p", { style: "color:var(--muted)", text: "I nomi si estraggono quando tutti sono entrati con la loro parola segreta. I nomi vengono mescolati in un unico giro: nessuno pesca sé stesso e non ci sono scambi a coppie. Ognuno vedrà solo a chi fa il regalo, mai chi lo fa a lui." }));
     m.append(h("div", { class: "progress", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(list.length), "aria-valuenow": String(joined.length) }, h("i", { style: `width:${list.length ? joined.length / list.length * 100 : 0}%` })));
     m.append(h("p", { class: "missing" }, h("strong", { text: `${joined.length} su ${list.length} pronti. ` }), missing.length ? "Mancano: " + missing.join(", ") + "." : "Ci siete tutti!"));
-    const btn = h("button", { class: "btn btn-gold", type: "button", onclick: doDraw }, S.busy ? "Sto mescolando i nomi…" : "Estrai i nomi");
-    btn.disabled = S.busy || missing.length > 0 || list.length < 3;
-    m.append(h("div", { class: "cta-row" }, btn));
+    if (isAdmin()) {
+      const btn = h("button", { class: "btn btn-gold", type: "button", onclick: doDraw }, S.busy ? "Sto mescolando i nomi…" : "Estrai i nomi");
+      btn.disabled = S.busy || missing.length > 0 || list.length < 3;
+      m.append(h("div", { class: "cta-row" }, btn));
+    } else {
+      m.append(h("p", { class: "admin-note", text: "🎅 L'estrazione la fa Rebecca, quando ci siete tutti. Tu intanto entra e scrivi la tua wishlist!" }));
+    }
     if (list.length < 3) m.append(h("p", { class: "warn", text: "Servono almeno 3 partecipanti." }));
     setGift("Shh…", false);
     return;
@@ -868,19 +885,21 @@ function renderDraw() {
     setGift("Shh…", false);
   }
   if (changed) m.append(h("p", { class: "warn", text: "La lista dei partecipanti è cambiata dopo l'estrazione. Conviene rifarla." }));
-  if (S.confirmRedraw) {
+  if (S.confirmRedraw && isAdmin()) {
     m.append(h("div", { class: "confirm-row" }, h("span", { text: "Tutti gli abbinamenti attuali spariscono e se ne estraggono di nuovi. Confermi?" }),
       h("button", { class: "btn btn-red btn-sm", type: "button", onclick: () => { S.confirmRedraw = false; doDraw(true); } }, "Sì, rifai"),
       h("button", { class: "btn btn-ghost btn-sm", type: "button", onclick: () => { S.confirmRedraw = false; renderDraw(); } }, "Annulla")));
-  } else {
+  } else if (isAdmin()) {
     m.append(h("p", null, h("button", { class: "link-btn", type: "button", onclick: () => { S.confirmRedraw = true; renderDraw(); } }, "Rifai l'estrazione")));
+  } else {
+    m.append(h("p", { class: "admin-note", text: "Solo Rebecca può rifare l'estrazione." }));
   }
 }
 function setGift(text, open) { $("#giftNote").textContent = open ? text.split(" ")[0] : text; $("#gift").classList.toggle("open", !!open); }
 
 async function doDraw(force) {
   const list = names();
-  if (list.length < 3 || list.some(n => !isJoined(n))) return;
+  if (!isAdmin() || list.length < 3 || list.some(n => !isJoined(n))) return;
   if (S.draw && force !== true) return;
   S.busy = true; renderDraw();
   try {
@@ -894,10 +913,10 @@ async function doDraw(force) {
     // stored in alphabetical order, so the saved data says nothing about the shuffled loop
     const enc = {};
     for (const g of [...order].sort((a, b) => slug(a).localeCompare(slug(b)))) enc[slug(g)] = await sealFor(S.players[slug(g)], to[g]);
-    await Store.set("santa/draw", { drawnAt: Date.now(), participants: list.map(slug), enc });
+    await Store.setDraw(S.me.secret, { drawnAt: Date.now(), participants: list.map(slug), enc });
     S.revealed = null;
     toast("Nomi estratti! Ognuno può scoprire il suo abbinamento.");
-  } catch (e) { toast(writeError(e)); }
+  } catch (e) { toast(e && e.code === "42501" ? "Solo Rebecca può fare l'estrazione, con la sua parola segreta." : writeError(e)); }
   S.busy = false; renderDraw();
 }
 
@@ -1263,26 +1282,29 @@ $("#joinForm").addEventListener("submit", async e => {
       if (sec !== $("#joinSecret2").value) { err.textContent = "Le due parole non coincidono."; return; }
       const { record, priv } = await createIdentity(sec);
       await Store.set("players/" + slug(n), { name: n, joinedAt: Date.now(), ...record });
-      S.me = { slug: slug(n), name: n, priv };
+      S.me = { slug: slug(n), name: n, priv, secret: sec };
       toast(`Benvenuto nel gioco, ${n}!`);
     } else {
-      try { S.me = { slug: slug(n), name: n, priv: await unlockIdentity(S.players[slug(n)], sec) }; }
+      try { S.me = { slug: slug(n), name: n, priv: await unlockIdentity(S.players[slug(n)], sec), secret: sec }; }
       catch { err.textContent = "Parola segreta sbagliata. Riprova."; return; }
       toast(`Ciao ${n}!`);
     }
     lsSet("secret-santa-me", $("#joinRemember").checked ? { slug: slug(n), secret: sec } : null);
+    claimIfAdmin();
     const after = S.afterLogin; S.wlSel = n; S.revealed = null; closeModal(); render(); if (after) after();
   } catch (e2) { err.textContent = writeError(e2); }
   finally { btn.disabled = false; if (btn.textContent.endsWith("…")) btn.textContent = label; }
 });
 function logout() { S.me = null; S.revealed = null; lsSet("secret-santa-me", null); render(); }
+const isAdmin = () => !!(S.me && S.me.slug === ADMIN);
+async function claimIfAdmin() { if (!isAdmin()) return; try { S.adminOk = await Store.claimAdmin(S.me.secret); } catch { S.adminOk = null; } }
 let triedAuto = false;
 async function autoLogin() {
   if (triedAuto || S.me) return;
   const saved = lsGet("secret-santa-me"); if (!saved || !saved.slug) { triedAuto = true; return; }
   const rec = S.players[saved.slug]; if (!rec) return;
   triedAuto = true;
-  try { S.me = { slug: saved.slug, name: rec.name, priv: await unlockIdentity(rec, saved.secret) }; render(); }
+  try { S.me = { slug: saved.slug, name: rec.name, priv: await unlockIdentity(rec, saved.secret), secret: saved.secret }; render(); claimIfAdmin(); }
   catch { lsSet("secret-santa-me", null); }
 }
 
