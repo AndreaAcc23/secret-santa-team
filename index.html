@@ -761,6 +761,7 @@ async function sealFor(rec, text) {
 
 /* ---------------- state ---------------- */
 const DEFAULT_CONFIG = { participants: ["Rebecca", "Emanuele", "Mattia", "Andrea", "Gioia", "Renato", "Giada", "Ginevra"], budget: 25, exchangeDate: "2026-12-13" };
+const visWishes = () => S.wishes.filter(w => !w.onlyOwner || (S.me && S.me.slug === w.onlyOwner));
 const S = { config: null, players: {}, draw: null, wishes: [], me: null, revealed: null, wlSel: null, armed: null, confirmRedraw: false, busy: false, loaded: { config: false } };
 const cfg = () => S.config || DEFAULT_CONFIG;
 const names = () => (cfg().participants || []).filter(n => typeof n === "string" && n.trim());
@@ -1111,11 +1112,11 @@ function renderWishlist() {
   if (!S.wlSel || !list.some(n => slug(n) === slug(S.wlSel))) S.wlSel = S.me ? S.me.name : list[0];
   const tabs = $("#wlTabs"); tabs.replaceChildren();
   for (const n of list) {
-    const c = S.wishes.filter(w => w.owner === slug(n)).length;
+    const c = visWishes().filter(w => w.owner === slug(n)).length;
     tabs.append(h("button", { type: "button", class: "wl-tab", role: "tab", "aria-selected": String(slug(n) === slug(S.wlSel)), onclick: () => selectWl(n) }, avatar(n), n, h("span", { class: "c", text: c })));
   }
   const sel = S.wlSel; const sl = sel ? slug(sel) : null; const mine = !!(S.me && S.me.slug === sl);
-  const items = S.wishes.filter(w => w.owner === sl).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const items = visWishes().filter(w => w.owner === sl).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   const head = $("#wlHead"); head.replaceChildren();
   if (sel) head.append(
     h("div", { class: "wl-title" }, avatar(sel), h("h3", null, mine ? "La tua " : "La wishlist di ", h("em", { text: mine ? "wishlist" : sel }))),
@@ -1231,6 +1232,7 @@ $("#itemForm").addEventListener("submit", async e => {
   const btn = $("#itSubmit"); const label = btn.textContent; btn.disabled = true; btn.textContent = "Salvo…";
   try {
     const item = { owner: S.me.slug, title, link: linkRaw ? cleanLink(safeLink(linkRaw)) : "", price: isFinite(price) && price > 0 ? Math.round(price * 100) / 100 : null, note: $("#itNote").value.trim(), createdAt: editing ? editing.createdAt || Date.now() : Date.now() };
+    if (editing && editing.onlyOwner) { item.onlyOwner = item.owner; item.owner = ""; }
     let oldAsset = null;
     if (photo.kind === "keep") { if (editing.photo) item.photo = editing.photo; if (editing.imageData) item.imageData = editing.imageData; }
     else { if (editing && editing.photo) oldAsset = editing.photo; }
@@ -1407,7 +1409,7 @@ render(); route();
     if (S.me && !S.players[S.me.slug]) { S.me = null; }
     render(); autoLogin();
   }, onErr);
-  Store.watchCol("wishes", docs => { S.wishes = docs.filter(d => d.data && d.data.owner).map(d => ({ id: d.id, ...d.data })); renderWishlist(); }, onErr);
+  Store.watchCol("wishes", docs => { S.wishes = docs.filter(d => d.data && (d.data.owner || d.data.onlyOwner)).map(d => ({ id: d.id, ...d.data, owner: d.data.owner || d.data.onlyOwner })); renderWishlist(); }, onErr);
 })();
 })();
 </script>
